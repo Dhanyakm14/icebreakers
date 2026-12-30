@@ -2,7 +2,7 @@ import { useState } from 'react'
 
 const EXAMPLE = 'Build a modern website quickly'
 
-function PasteBox({ onSubmit }) {
+function PasteBox({ onSubmit, loading }) {
   const [text, setText] = useState('')
 
   return (
@@ -22,10 +22,10 @@ function PasteBox({ onSubmit }) {
         <button
           type="button"
           className="primary"
-          disabled={!text.trim()}
+          disabled={loading || !text.trim()}
           onClick={() => onSubmit(text.trim())}
         >
-          Check request
+          {loading ? 'Checking...' : 'Check request'}
         </button>
       </div>
     </section>

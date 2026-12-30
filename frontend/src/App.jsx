@@ -4,6 +4,7 @@ import Checklist from './components/Checklist.jsx'
 import TwoReadings from './components/TwoReadings.jsx'
 import Questions from './components/Questions.jsx'
 import Brief from './components/Brief.jsx'
+import { analyze } from './api.js'
 import { SAMPLE_REQUEST, SAMPLE_ITEMS } from './sampleData.js'
 import './App.css'
 
@@ -15,16 +16,35 @@ function applyChoice(item, choice) {
 }
 
 function App() {
-  const [request, setRequest] = useState('')
+  const [results, setResults] = useState([])
+  const [loading, setLoading] = useState(false)
+  const [notice, setNotice] = useState('')
   const [choices, setChoices] = useState({})
   const [editedText, setEditedText] = useState(null)
 
-  const items = SAMPLE_ITEMS.map((item) => applyChoice(item, choices[item.id]))
+  const items = results.map((item) => applyChoice(item, choices[item.id]))
 
-  function handleSubmit(text) {
-    setRequest(text)
+  async function handleSubmit(text) {
+    setResults([])
     setChoices({})
     setEditedText(null)
+    setNotice('')
+    setLoading(true)
+
+    try {
+      const answer = await analyze(text)
+      setResults(answer)
+      if (answer.length === 0) setNotice('No requirements were found. Try adding more detail.')
+    } catch {
+      if (text === SAMPLE_REQUEST) {
+        setResults(SAMPLE_ITEMS)
+        setNotice('The server is not available, so this is a saved sample answer.')
+      } else {
+        setNotice('Could not reach the server. Please try again in a minute.')
+      }
+    }
+
+    setLoading(false)
   }
 
   function handleChoose(id, choice) {
@@ -35,12 +55,18 @@ function App() {
     <main className="app">
       <h1>Requirement Clarifier</h1>
       <p>Turn a vague client request into a clear brief.</p>
-      <PasteBox onSubmit={handleSubmit} />
-      {request === SAMPLE_REQUEST && (
+      <PasteBox onSubmit={handleSubmit} loading={loading} />
+      <div role="status">
+        {loading && (
+          <p className="notice">Checking your request. The server may take up to a minute to wake up.</p>
+        )}
+        {notice && <p className="notice">{notice}</p>}
+      </div>
+      {items.length > 0 && (
         <>
           <Checklist items={items} />
           <TwoReadings
-            items={SAMPLE_ITEMS}
+            items={results}
             choices={choices}
             onChoose={handleChoose}
           />
@@ -51,9 +77,6 @@ function App() {
             onEdit={setEditedText}
           />
         </>
-      )}
-      {request && request !== SAMPLE_REQUEST && (
-        <p>Only the example works until the backend is connected.</p>
       )}
     </main>
   )
