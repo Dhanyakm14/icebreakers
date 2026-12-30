@@ -111,3 +111,26 @@
   background: #dbeafe;
   border-color: #2f5d9b;
 }
+.questions,
+.brief {
+  margin-top: 40px;
+}
+
+.questions ol {
+  margin: 12px 0;
+  padding-left: 24px;
+}
+
+.questions li {
+  margin-bottom: 8px;
+}
+
+.brief textarea {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 16px;
+  padding: 12px;
+  font: inherit;
+  border: 1px solid #94a3b8;
+  border-radius: 8px;
+}

@@ -2,6 +2,8 @@ import { useState } from 'react'
 import PasteBox from './components/PasteBox.jsx'
 import Checklist from './components/Checklist.jsx'
 import TwoReadings from './components/TwoReadings.jsx'
+import Questions from './components/Questions.jsx'
+import Brief from './components/Brief.jsx'
 import { SAMPLE_REQUEST, SAMPLE_ITEMS } from './sampleData.js'
 import './App.css'
 
@@ -15,12 +17,14 @@ function applyChoice(item, choice) {
 function App() {
   const [request, setRequest] = useState('')
   const [choices, setChoices] = useState({})
+  const [editedText, setEditedText] = useState(null)
 
   const items = SAMPLE_ITEMS.map((item) => applyChoice(item, choices[item.id]))
 
   function handleSubmit(text) {
     setRequest(text)
     setChoices({})
+    setEditedText(null)
   }
 
   function handleChoose(id, choice) {
@@ -39,6 +43,12 @@ function App() {
             items={SAMPLE_ITEMS}
             choices={choices}
             onChoose={handleChoose}
+          />
+          <Questions items={items} />
+          <Brief
+            items={items}
+            editedText={editedText}
+            onEdit={setEditedText}
           />
         </>
       )}
