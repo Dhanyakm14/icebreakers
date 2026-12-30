@@ -28,6 +28,57 @@ _ALLOWED_CATEGORIES = {
     "date",
     "responsibility",
 }
+_READING_STOP_WORDS = {
+    "a",
+    "an",
+    "and",
+    "are",
+    "as",
+    "at",
+    "be",
+    "but",
+    "by",
+    "can",
+    "choice",
+    "choices",
+    "could",
+    "do",
+    "does",
+    "for",
+    "from",
+    "in",
+    "into",
+    "is",
+    "it",
+    "its",
+    "may",
+    "mean",
+    "meaning",
+    "means",
+    "might",
+    "must",
+    "option",
+    "options",
+    "of",
+    "on",
+    "or",
+    "refers",
+    "interpretation",
+    "interpretations",
+    "interpreted",
+    "should",
+    "that",
+    "the",
+    "this",
+    "to",
+    "user",
+    "users",
+    "want",
+    "wants",
+    "with",
+    "would",
+}
+_MAX_READING_LENGTH = 160
 _TIMEOUT_SECONDS = 30
 _TIMEOUT_ERRORS = (
     httpx2.TimeoutException,
@@ -51,6 +102,12 @@ Rules:
 - Set every status to "unclear". The application will verify requirements later.
 - Copy each supporting quote exactly from the request, including its original
   capitalization and punctuation. Use null if no exact supporting text exists.
+- Only when a requirement has two genuinely different plausible meanings, put
+  exactly two concise interpretations in its "readings" list. Do not create
+  readings merely because information is missing or a word is vague.
+- Ground both readings in the exact supporting quote. Do not add features,
+  constraints, or details that the request does not support. If two grounded,
+  distinct interpretations cannot be formed, use an empty readings list.
 - Add a useful clarification question when a detail is unclear or missing.
 - If no requirements are stated, return an empty requirements array.
 
@@ -61,6 +118,15 @@ User request:
 """
 
 
+def _content_words(text: str) -> set[str]:
+    """Return meaningful words for a basic source-anchor check."""
+    return {
+        word.casefold()
+        for word in re.findall(r"\b[\w'-]+\b", text)
+        if len(word) > 2 and word.casefold() not in _READING_STOP_WORDS
+    }
+
+
 def _find_original_quote(original_request: str, quote: str | None) -> str | None:
     """Return the matching quote in the request's original spelling, or None."""
     cleaned_quote = quote.strip() if quote else ""
@@ -69,6 +135,49 @@ def _find_original_quote(original_request: str, quote: str | None) -> str | None
 
     match = re.search(re.escape(cleaned_quote), original_request, re.IGNORECASE)
     return match.group(0) if match else None
+
+
+def _validate_readings(
+    original_request: str, quote: str | None, readings: object
+) -> list[str]:
+    """Keep two concise readings with a conservative lexical link to the quote."""
+    if not isinstance(quote, str) or not quote.strip():
+        return []
+
+    source_quote = _find_original_quote(original_request, quote)
+    if source_quote is None or not isinstance(readings, list) or len(readings) != 2:
+        return []
+
+    source_words = _content_words(source_quote)
+    if not source_words:
+        return []
+
+    cleaned_readings = []
+    for reading in readings:
+        if not isinstance(reading, str):
+            return []
+
+        reading = reading.strip()
+        if not reading or len(reading) > _MAX_READING_LENGTH:
+            return []
+
+        reading_words = _content_words(reading)
+        shared_words = reading_words.intersection(source_words)
+        if not reading_words or not shared_words:
+            return []
+        max_unmatched_words = max(1, len(shared_words) // 2)
+        if len(reading_words - shared_words) > max_unmatched_words:
+            return []
+        cleaned_readings.append(reading)
+
+    first_words = _content_words(cleaned_readings[0])
+    second_words = _content_words(cleaned_readings[1])
+    if cleaned_readings[0].casefold() == cleaned_readings[1].casefold():
+        return []
+    if first_words == second_words:
+        return []
+
+    return cleaned_readings
 
 
 def _parse_requirements(
@@ -90,6 +199,12 @@ def _parse_requirements(
         if not isinstance(item_data, dict):
             raise ValueError("Gemini returned an invalid requirement item.")
         item_data["status"] = "unclear"
+        quote = item_data.get("quote")
+        item_data["readings"] = _validate_readings(
+            original_request,
+            quote if isinstance(quote, str) else None,
+            item_data.get("readings"),
+        )
 
     try:
         response = RequirementResponse.model_validate(payload)

@@ -1,6 +1,6 @@
+from typing import List, Optional
 
 from pydantic import BaseModel, Field, field_validator
-from typing import List, Optional
 
 
 class RequirementRequest(BaseModel):
@@ -13,6 +13,18 @@ class ReadingSelectionRequest(BaseModel):
     selected_reading: str
 
     @field_validator("analysis_id", "requirement_id", "selected_reading")
+    @classmethod
+    def reject_blank_values(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("This field cannot be empty or whitespace-only.")
+        return value
+
+
+class SayMoreRequest(BaseModel):
+    analysis_id: str
+    requirement_id: str
+
+    @field_validator("analysis_id", "requirement_id")
     @classmethod
     def reject_blank_values(cls, value: str) -> str:
         if not value.strip():
@@ -36,3 +48,8 @@ class RequirementItem(BaseModel):
 class RequirementResponse(BaseModel):
     requirements: List[RequirementItem]
     analysis_id: str | None = None
+
+
+class FinalBriefResponse(BaseModel):
+    analysis_id: str
+    brief: str
