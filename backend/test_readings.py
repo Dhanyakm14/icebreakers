@@ -55,6 +55,49 @@ class ValidateReadingsTests(unittest.TestCase):
             [],
         )
 
+    def test_rejects_unsupported_payment_detail(self) -> None:
+        request = "Build a website."
+        readings = [
+            "Build a website for businesses with payments",
+            "Build a website for individuals",
+        ]
+        self.assertEqual(
+            _validate_readings(request, "Build a website", readings),
+            [],
+        )
+
+    def test_rejects_unsupported_business_and_customer_details(self) -> None:
+        request = "Build a website."
+        readings = [
+            "Build a website for businesses",
+            "Build a website for customers",
+        ]
+        self.assertEqual(
+            _validate_readings(request, "Build a website", readings),
+            [],
+        )
+
+    def test_rejects_missing_quote(self) -> None:
+        readings = [
+            "Build a website for businesses",
+            "Build a website for individuals",
+        ]
+        self.assertEqual(_validate_readings(self.request, None, readings), [])
+
+    def test_rejects_empty_quote(self) -> None:
+        readings = [
+            "Build a website for businesses",
+            "Build a website for individuals",
+        ]
+        self.assertEqual(_validate_readings(self.request, " ", readings), [])
+
+    def test_rejects_case_only_duplicate_readings(self) -> None:
+        readings = ["Build a website", "build a website"]
+        self.assertEqual(
+            _validate_readings("Build a website.", "Build a website", readings),
+            [],
+        )
+
     def test_rejects_reading_over_160_characters(self) -> None:
         long_reading = "Build a website " + "with extra details " * 10
         self.assertGreater(len(long_reading), 160)

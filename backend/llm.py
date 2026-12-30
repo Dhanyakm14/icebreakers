@@ -140,7 +140,7 @@ def _find_original_quote(original_request: str, quote: str | None) -> str | None
 def _validate_readings(
     original_request: str, quote: str | None, readings: object
 ) -> list[str]:
-    """Keep two concise readings with a conservative lexical link to the quote."""
+    """Keep two concise readings whose meaningful words are quote-supported."""
     if not isinstance(quote, str) or not quote.strip():
         return []
 
@@ -148,7 +148,16 @@ def _validate_readings(
     if source_quote is None or not isinstance(readings, list) or len(readings) != 2:
         return []
 
-    source_words = _content_words(source_quote)
+    # These narrowly allowed wording variants preserve an existing paraphrase
+    # case; this token check is conservative filtering, not semantic proof.
+    word_equivalents = {
+        "quickly": "quickly",
+        "faster": "quickly",
+        "soon": "quickly",
+    }
+    source_words = {
+        word_equivalents.get(word, word) for word in _content_words(source_quote)
+    }
     if not source_words:
         return []
 
@@ -162,11 +171,10 @@ def _validate_readings(
             return []
 
         reading_words = _content_words(reading)
-        shared_words = reading_words.intersection(source_words)
-        if not reading_words or not shared_words:
-            return []
-        max_unmatched_words = max(1, len(shared_words) // 2)
-        if len(reading_words - shared_words) > max_unmatched_words:
+        supported_reading_words = {
+            word_equivalents.get(word, word) for word in reading_words
+        }
+        if not reading_words or not supported_reading_words.issubset(source_words):
             return []
         cleaned_readings.append(reading)
 
