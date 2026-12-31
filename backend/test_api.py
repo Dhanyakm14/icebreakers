@@ -80,6 +80,59 @@ class RequirementApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.extract_mock.assert_not_called()
 
+    def test_analyze_reverifies_statuses_from_request_evidence(self) -> None:
+        self.extract_mock.side_effect = lambda _text: [
+            RequirementItem(
+                id="response-time",
+                category="constraint",
+                label="Response time",
+                status="unclear",
+                value="under 2 seconds",
+                quote="Load under 2 seconds.",
+            ),
+            RequirementItem(
+                id="unsupported",
+                category="feature",
+                label="Payment feature",
+                status="confirmed",
+                value="payments",
+                quote="Build a website.",
+            ),
+            RequirementItem(
+                id="vague",
+                category="feature",
+                label="Style",
+                status="unclear",
+                value="modern",
+                quote="Make it modern.",
+            ),
+            RequirementItem(
+                id="missing-owner",
+                category="responsibility",
+                label="Project owner",
+                status="missing",
+                value="Invented owner",
+                quote="Build a website.",
+            ),
+        ]
+
+        response = self.client.post(
+            "/analyze",
+            json={
+                "text": "Load under 2 seconds. Build a website. Make it modern."
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        items = {item["id"]: item for item in response.json()["requirements"]}
+        self.assertEqual(items["response-time"]["status"], "confirmed")
+        self.assertEqual(items["unsupported"]["status"], "unclear")
+        self.assertEqual(items["unsupported"]["quote"], "Build a website.")
+        self.assertEqual(items["vague"]["status"], "unclear")
+        self.assertEqual(items["missing-owner"]["status"], "missing")
+        self.assertIsNone(items["missing-owner"]["value"])
+        self.assertIsNone(items["missing-owner"]["quote"])
+
     def test_select_reading_confirms_only_the_selected_requirement(self) -> None:
         analysis_id, _ = self.analyze_sample()
 

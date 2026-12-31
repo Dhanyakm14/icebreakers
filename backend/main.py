@@ -14,6 +14,7 @@ from models import (
     RequirementResponse,
     SayMoreRequest,
 )
+from verify import verify_requirements
 
 app = FastAPI(title="AI Requirement Clarifier")
 
@@ -79,13 +80,8 @@ def analyze(request: RequirementRequest) -> RequirementResponse:
             detail="An unexpected server error occurred.",
         ) from None
 
-    # Keep this endpoint from returning any item as confirmed.
-    requirements = [
-        item.model_copy(update={"status": "unclear"})
-        if item.status.strip().lower() == "confirmed"
-        else item
-        for item in requirements
-    ]
+    # Re-check all statuses from request evidence, not extractor-provided status.
+    requirements = verify_requirements(request.text, requirements)
     response = RequirementResponse(
         requirements=requirements,
         analysis_id=analysis_id,
