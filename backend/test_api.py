@@ -1,0 +1,208 @@
+"""Offline API tests for the FastAPI requirement clarification backend."""
+
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+import main
+from models import RequirementItem
+
+
+def make_requirements() -> list[RequirementItem]:
+    """Return fresh sample data for each mocked analysis request."""
+    return [
+        RequirementItem(
+            id="audience",
+            category="feature",
+            label="Website audience",
+            status="unclear",
+            value=None,
+            quote="Build a website for businesses or individuals",
+            question="Which audience do you mean?",
+            readings=["Businesses", "Individuals"],
+        ),
+        RequirementItem(
+            id="timeline",
+            category="date",
+            label="Delivery timeline",
+            status="unclear",
+            value="six weeks",
+            quote="Finish soon",
+            question="What is the exact delivery date?",
+        ),
+        RequirementItem(
+            id="missing-owner",
+            category="responsibility",
+            label="Project owner",
+            status="missing",
+            value="Invented owner",
+            quote=None,
+            question="Who owns the project?",
+        ),
+    ]
+
+
+class RequirementApiTests(unittest.TestCase):
+    def setUp(self) -> None:
+        main.analysis_store.clear()
+        self.client = TestClient(main.app)
+        self.extract_patch = patch(
+            "main.extract_requirements",
+            side_effect=lambda _text: make_requirements(),
+        )
+        self.extract_mock = self.extract_patch.start()
+        self.addCleanup(self.extract_patch.stop)
+        self.addCleanup(main.analysis_store.clear)
+
+    def analyze_sample(self) -> tuple[str, dict]:
+        response = self.client.post(
+            "/analyze",
+            json={"text": "Build a website for businesses or individuals"},
+        )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        return body["analysis_id"], body
+
+    def test_analyze_valid_request_returns_analysis_id(self) -> None:
+        response = self.client.post(
+            "/analyze",
+            json={"text": "Build a website for businesses or individuals"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["analysis_id"])
+        self.assertEqual(self.extract_mock.call_count, 1)
+
+    def test_analyze_empty_input_returns_400(self) -> None:
+        response = self.client.post("/analyze", json={"text": "   "})
+
+        self.assertEqual(response.status_code, 400)
+        self.extract_mock.assert_not_called()
+
+    def test_select_reading_confirms_only_the_selected_requirement(self) -> None:
+        analysis_id, _ = self.analyze_sample()
+
+        response = self.client.post(
+            "/select-reading",
+            json={
+                "analysis_id": analysis_id,
+                "requirement_id": "audience",
+                "selected_reading": "Businesses",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        selected = next(
+            item for item in body["requirements"] if item["id"] == "audience"
+        )
+        other = next(
+            item for item in body["requirements"] if item["id"] == "timeline"
+        )
+        self.assertEqual(selected["status"], "confirmed")
+        self.assertEqual(selected["value"], "Businesses")
+        self.assertEqual(selected["confirmation_source"], "client_choice")
+        self.assertEqual(other["status"], "unclear")
+
+    def test_failed_selection_requests_do_not_modify_stored_analysis(self) -> None:
+        analysis_id, _ = self.analyze_sample()
+        stored = main.analysis_store[analysis_id]
+        before = stored.model_dump()
+
+        invalid_reading = self.client.post(
+            "/select-reading",
+            json={
+                "analysis_id": analysis_id,
+                "requirement_id": "audience",
+                "selected_reading": "All users",
+            },
+        )
+        unknown_requirement = self.client.post(
+            "/select-reading",
+            json={
+                "analysis_id": analysis_id,
+                "requirement_id": "unknown",
+                "selected_reading": "Businesses",
+            },
+        )
+
+        self.assertEqual(invalid_reading.status_code, 400)
+        self.assertEqual(unknown_requirement.status_code, 404)
+        self.assertEqual(main.analysis_store[analysis_id].model_dump(), before)
+
+    def test_select_reading_unknown_analysis_returns_404(self) -> None:
+        response = self.client.post(
+            "/select-reading",
+            json={
+                "analysis_id": "unknown-analysis",
+                "requirement_id": "audience",
+                "selected_reading": "Businesses",
+            },
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(main.analysis_store, {})
+
+    def test_say_more_keeps_requirement_unclear(self) -> None:
+        analysis_id, _ = self.analyze_sample()
+
+        response = self.client.post(
+            "/say-more",
+            json={
+                "analysis_id": analysis_id,
+                "requirement_id": "audience",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        selected = next(
+            item
+            for item in response.json()["requirements"]
+            if item["id"] == "audience"
+        )
+        self.assertEqual(selected["status"], "unclear")
+        self.assertIsNone(selected["confirmation_source"])
+        self.assertEqual(selected["question"], "Which audience do you mean?")
+
+    def test_say_more_unknown_analysis_returns_404(self) -> None:
+        response = self.client.post(
+            "/say-more",
+            json={
+                "analysis_id": "unknown-analysis",
+                "requirement_id": "audience",
+            },
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_final_brief_only_shows_confirmed_values_as_details(self) -> None:
+        analysis_id, _ = self.analyze_sample()
+        selected = self.client.post(
+            "/select-reading",
+            json={
+                "analysis_id": analysis_id,
+                "requirement_id": "audience",
+                "selected_reading": "Businesses",
+            },
+        )
+        self.assertEqual(selected.status_code, 200)
+
+        response = self.client.get(f"/final-brief/{analysis_id}")
+
+        self.assertEqual(response.status_code, 200)
+        brief = response.json()["brief"]
+        self.assertIn("- Website audience: Businesses", brief)
+        self.assertIn("- Delivery timeline: To be confirmed", brief)
+        self.assertIn("- Project owner: To be confirmed", brief)
+        self.assertNotIn("six weeks", brief)
+        self.assertNotIn("Invented owner", brief)
+
+    def test_final_brief_unknown_analysis_returns_404(self) -> None:
+        response = self.client.get("/final-brief/unknown-analysis")
+
+        self.assertEqual(response.status_code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()
