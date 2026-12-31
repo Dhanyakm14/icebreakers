@@ -1,3 +1,4 @@
+import os
 import uuid
 
 from fastapi import FastAPI, HTTPException, Request
@@ -19,12 +20,17 @@ app = FastAPI(title="AI Requirement Clarifier")
 # Temporary process-local storage; analyses disappear when the server restarts.
 analysis_store: dict[str, RequirementResponse] = {}
 
+frontend_origin = os.getenv("FRONTEND_ORIGIN", "").strip()
+allowed_origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+if frontend_origin and frontend_origin != "*":
+    allowed_origins.append(frontend_origin)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
+    allow_origins=allowed_origins,
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
