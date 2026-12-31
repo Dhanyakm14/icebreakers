@@ -71,12 +71,13 @@ export async function selectReading(
   )
 }
 
-export async function sayMore(analysisId, requirementId, text) {
+export async function sayMore(analysisId, requirementId, answer, text) {
   return postRequirements(
     '/say-more',
     {
       analysis_id: analysisId,
       requirement_id: requirementId,
+      answer,
     },
     text,
   )

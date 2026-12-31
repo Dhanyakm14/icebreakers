@@ -75,7 +75,8 @@
   border-radius: 999px;
   font-size: 14px;
   font-weight: 600;
-  text-transform: capitalize;
+  flex-shrink: 0;
+  text-align: center;
 }
 
 .confirmed { background: #bbf7d0; color: #14532d; }
@@ -140,4 +141,99 @@
   color: #1e293b;
   background: #dbeafe;
   border-radius: 8px;
+}
+
+.badge::first-letter {
+  text-transform: uppercase;
+}
+
+.badge {
+  display: inline-block;
+}
+
+.app h1 {
+  margin-bottom: 12px;
+  line-height: 1.15;
+}
+
+.original,
+.checklist {
+  margin-bottom: 32px;
+}
+
+.original blockquote {
+  margin: 12px 0;
+  padding: 16px 20px;
+  color: var(--text-h);
+  background: var(--code-bg);
+  border-left: 4px solid #2f5d9b;
+  border-radius: 0 8px 8px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.original mark {
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.counts span {
+  padding: 6px 14px;
+  font-weight: 600;
+  border-radius: 8px;
+}
+
+.say-more {
+  margin-top: 8px;
+}
+
+.say-more div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.say-more input {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 10px 12px;
+  font: inherit;
+  border: 1px solid #94a3b8;
+  border-radius: 8px;
+}
+
+.say-more button {
+  padding: 10px 18px;
+  font: inherit;
+  color: white;
+  background: #2f5d9b;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.say-more button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.app footer {
+  margin-top: 48px;
+  padding-top: 16px;
+  font-size: 15px;
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 480px) {
+  .checklist li {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
 }

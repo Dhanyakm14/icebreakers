@@ -10,7 +10,8 @@ function PasteBox({ onSubmit, loading }) {
       <label htmlFor="request">Paste your client's request</label>
       <textarea
         id="request"
-        rows={6}
+        rows={5}
+        maxLength={4000}
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder="Example: Build a modern website quickly"
