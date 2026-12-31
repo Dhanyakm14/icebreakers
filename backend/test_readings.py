@@ -3,7 +3,7 @@
 import json
 import unittest
 
-from llm import _parse_requirements, _validate_readings
+from llm import _build_prompt, _parse_requirements, _validate_readings
 
 
 class ValidateReadingsTests(unittest.TestCase):
@@ -120,15 +120,112 @@ class ValidateReadingsTests(unittest.TestCase):
             [],
         )
 
-    def test_accepts_explanatory_words_not_in_quote(self) -> None:
-        request = "Build a website quickly."
-        quote = "Build a website quickly"
-        readings = ["Build a website faster", "Build a website soon"]
+    def test_accepts_login_readings_with_neutral_explanatory_words(self) -> None:
+        request = "Login using email or phone."
+        quote = "Login using email or phone"
+        readings = ["Login using email", "Login via phone"]
 
         self.assertEqual(
             _validate_readings(request, quote, readings),
             readings,
         )
+
+    def test_accepts_bare_email_or_phone_alternatives(self) -> None:
+        request = "Email or phone."
+        quote = "Email or phone"
+        readings = ["Email", "Phone"]
+
+        self.assertEqual(
+            _validate_readings(request, quote, readings),
+            readings,
+        )
+
+    def test_accepts_multiword_alternatives_with_either(self) -> None:
+        request = "Either email address or phone number."
+        quote = "Either email address or phone number"
+        readings = ["Email address", "Phone number"]
+
+        self.assertEqual(
+            _validate_readings(request, quote, readings),
+            readings,
+        )
+
+    def test_accepts_alternatives_with_a_shared_trailing_word(self) -> None:
+        request = "Email login or phone login."
+        quote = "Email login or phone login"
+        readings = ["Email login", "Phone login"]
+
+        self.assertEqual(
+            _validate_readings(request, quote, readings),
+            readings,
+        )
+
+    def test_accepts_alternatives_after_login_using_context(self) -> None:
+        request = "Login using email or phone."
+        quote = "Login using email or phone"
+        readings = ["Login using email", "Login via phone"]
+
+        self.assertEqual(
+            _validate_readings(request, quote, readings),
+            readings,
+        )
+
+    def test_prompt_limits_readings_to_grounded_explicit_alternatives(self) -> None:
+        prompt = _build_prompt("The login can use either email or phone.")
+
+        self.assertIn("exactly two concise", prompt)
+        self.assertIn('"email or phone"', prompt)
+        self.assertIn("information is missing", prompt)
+        self.assertIn('"quickly"', prompt)
+        self.assertIn("use an empty readings list", prompt)
+
+    def test_rejects_readings_invented_for_vague_wording(self) -> None:
+        request = "Build a website quickly."
+        quote = "Build a website quickly"
+        readings = ["Build a website faster", "Build a website soon"]
+
+        self.assertEqual(_validate_readings(request, quote, readings), [])
+
+    def test_rejects_alternatives_based_on_vague_wording(self) -> None:
+        request = "The page should load quickly or soon."
+        quote = "The page should load quickly or soon"
+        readings = ["The page should load quickly", "The page should load soon"]
+
+        self.assertEqual(_validate_readings(request, quote, readings), [])
+
+    def test_rejects_readings_from_excluded_alternatives(self) -> None:
+        request = "Do not include payments or analytics."
+        quote = "Do not include payments or analytics"
+        readings = ["payments", "analytics"]
+
+        self.assertEqual(_validate_readings(request, quote, readings), [])
+
+    def test_rejects_unrelated_features_for_grounded_alternatives(self) -> None:
+        request = "The login can use either email or phone."
+        quote = "The login can use either email or phone"
+        readings = [
+            "Login using email with payroll integration",
+            "Login via phone with analytics",
+        ]
+
+        self.assertEqual(_validate_readings(request, quote, readings), [])
+
+    def test_rejects_unsupported_groups_payments_and_integrations(self) -> None:
+        request = "The login can use either email or phone."
+        quote = "The login can use either email or phone"
+        readings = [
+            "Login using email for businesses with payments",
+            "Login via phone for customers with analytics",
+        ]
+
+        self.assertEqual(_validate_readings(request, quote, readings), [])
+
+    def test_rejects_meaningfully_identical_readings(self) -> None:
+        request = "The login can use either email or phone."
+        quote = "The login can use either email or phone"
+        readings = ["Login using email", "Login via email"]
+
+        self.assertEqual(_validate_readings(request, quote, readings), [])
 
     def test_parse_does_not_confirm_ambiguous_requirement(self) -> None:
         payload = {

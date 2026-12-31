@@ -78,6 +78,33 @@ _READING_STOP_WORDS = {
     "with",
     "would",
 }
+_READING_EXPLANATORY_WORDS = {"through", "using", "via"}
+_ALTERNATIVE_CONTEXT_WORDS = {
+    "accept",
+    "accepts",
+    "allow",
+    "allows",
+    "choose",
+    "either",
+    "offer",
+    "offers",
+    "select",
+    "support",
+    "supports",
+    "use",
+    "uses",
+    "using",
+}
+_ALTERNATIVE_CONNECTOR = re.compile(r"(?<!/)\bor\b(?!/)", re.IGNORECASE)
+_VAGUE_READING_WORDING = re.compile(
+    r"\b(?:quickly|soon|modern|simple|affordable)\b|\buser[-\s]+friendly\b",
+    re.IGNORECASE,
+)
+_NON_REQUIREMENT_READING_WORDING = re.compile(
+    r"\b(?:not|never|no|without|unless|if|except|exclude|excluded|avoid|avoids"
+    r"|cannot|can't|won't|shouldn't|mustn't)\b|\w+n['’]t\b",
+    re.IGNORECASE,
+)
 _MAX_READING_LENGTH = 160
 _TIMEOUT_SECONDS = 30
 _TIMEOUT_ERRORS = (
@@ -105,12 +132,15 @@ Rules:
   source quote. Do not assign or infer polarity; the application verifies it.
 - Copy each supporting quote exactly from the request, including its original
   capitalization and punctuation. Use null if no exact supporting text exists.
-- Only when a requirement has two genuinely different plausible meanings, put
-  exactly two concise interpretations in its "readings" list. Do not create
-  readings merely because information is missing or a word is vague.
+- When a specific quoted requirement explicitly gives two plausible
+  alternatives (for example, "email or phone"), provide exactly two concise
+  readings, one for each alternative. Preserve the request's meaning and scope.
+- Do not create readings merely because information is missing or a word is
+  vague (for example, "quickly"); ask a clarification question instead.
 - Ground both readings in the exact supporting quote. Do not add features,
-  constraints, or details that the request does not support. If two grounded,
-  distinct interpretations cannot be formed, use an empty readings list.
+  user groups, payment methods, integrations, constraints, or other details
+  the request does not support. If two grounded, distinct readings cannot be
+  formed, use an empty readings list.
 - Add a useful clarification question when a detail is unclear or missing.
 - If no requirements are stated, return an empty requirements array.
 
@@ -121,13 +151,48 @@ User request:
 """
 
 
-def _content_words(text: str) -> set[str]:
-    """Return meaningful words for a basic source-anchor check."""
-    return {
+def _content_tokens(text: str) -> list[str]:
+    """Return ordered meaningful words for source-alternative anchoring."""
+    return [
         word.casefold()
         for word in re.findall(r"\b[\w'-]+\b", text)
         if len(word) > 2 and word.casefold() not in _READING_STOP_WORDS
-    }
+    ]
+
+
+def _content_words(text: str) -> set[str]:
+    """Return meaningful words for source grounding checks."""
+    return set(_content_tokens(text))
+
+
+def _alternative_anchors(
+    source_quote: str,
+) -> tuple[frozenset[str], frozenset[str]] | None:
+    """Find distinguishing words on both sides of one explicit 'or' pair."""
+    connectors = list(_ALTERNATIVE_CONNECTOR.finditer(source_quote))
+    if len(connectors) != 1:
+        return None
+
+    connector = connectors[0]
+    left_words = [
+        word
+        for word in _content_tokens(source_quote[: connector.start()])
+        if word not in _ALTERNATIVE_CONTEXT_WORDS
+    ][-2:]
+    right_words = [
+        word
+        for word in _content_tokens(source_quote[connector.end() :])
+        if word not in _ALTERNATIVE_CONTEXT_WORDS
+    ][:2]
+    if not left_words or not right_words:
+        return None
+
+    shared_words = set(left_words) & set(right_words)
+    left_anchor = frozenset(left_words) - shared_words
+    right_anchor = frozenset(right_words) - shared_words
+    if not left_anchor or not right_anchor:
+        return None
+    return left_anchor, right_anchor
 
 
 def _find_original_quote(original_request: str, quote: str | None) -> str | None:
@@ -143,28 +208,32 @@ def _find_original_quote(original_request: str, quote: str | None) -> str | None
 def _validate_readings(
     original_request: str, quote: str | None, readings: object
 ) -> list[str]:
-    """Keep two concise readings whose meaningful words are quote-supported."""
+    """Keep two concise readings grounded in opposite explicit alternatives."""
     if not isinstance(quote, str) or not quote.strip():
         return []
 
     source_quote = _find_original_quote(original_request, quote)
     if source_quote is None or not isinstance(readings, list) or len(readings) != 2:
         return []
+    if (
+        _VAGUE_READING_WORDING.search(source_quote)
+        or _NON_REQUIREMENT_READING_WORDING.search(source_quote)
+    ):
+        return []
 
-    # These narrowly allowed wording variants preserve an existing paraphrase
-    # case; this token check is conservative filtering, not semantic proof.
-    word_equivalents = {
-        "quickly": "quickly",
-        "faster": "quickly",
-        "soon": "quickly",
-    }
-    source_words = {
-        word_equivalents.get(word, word) for word in _content_words(source_quote)
-    }
+    anchors = _alternative_anchors(source_quote)
+    if anchors is None:
+        return []
+
+    # Neutral connectors permit concise paraphrasing; meaningful words still
+    # need to be source-supported and each reading needs its own alternative.
+    source_words = _content_words(source_quote)
     if not source_words:
         return []
 
     cleaned_readings = []
+    normalized_reading_words = []
+    reading_alternatives = []
     for reading in readings:
         if not isinstance(reading, str):
             return []
@@ -174,18 +243,30 @@ def _validate_readings(
             return []
 
         reading_words = _content_words(reading)
-        supported_reading_words = {
-            word_equivalents.get(word, word) for word in reading_words
-        }
-        if not reading_words or not supported_reading_words.issubset(source_words):
+        if not reading_words or not reading_words.issubset(
+            source_words | _READING_EXPLANATORY_WORDS
+        ):
             return []
+
+        supported_alternatives = [
+            index
+            for index, anchor in enumerate(anchors)
+            if anchor.issubset(reading_words)
+        ]
+        if len(supported_alternatives) != 1:
+            return []
+
+        normalized_reading_words.append(
+            reading_words - _READING_EXPLANATORY_WORDS
+        )
+        reading_alternatives.append(supported_alternatives[0])
         cleaned_readings.append(reading)
 
-    first_words = _content_words(cleaned_readings[0])
-    second_words = _content_words(cleaned_readings[1])
     if cleaned_readings[0].casefold() == cleaned_readings[1].casefold():
         return []
-    if first_words == second_words:
+    if normalized_reading_words[0] == normalized_reading_words[1]:
+        return []
+    if set(reading_alternatives) != {0, 1}:
         return []
 
     return cleaned_readings
