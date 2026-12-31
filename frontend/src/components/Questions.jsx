@@ -15,8 +15,8 @@ function Questions({ items }) {
       ) : (
         <>
           <ol>
-            {questions.map((q) => (
-              <li key={q}>{q}</li>
+            {questions.map((q, index) => (
+              <li key={`${index}-${q}`}>{q}</li>
             ))}
           </ol>
           <div className="buttons">

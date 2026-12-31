@@ -9,9 +9,9 @@ function makeBrief(items) {
   return ['PROJECT BRIEF', '', ...lines].join('\n')
 }
 
-function Brief({ items, editedText, onEdit }) {
+function Brief({ items, editedText, onEdit, serverBrief }) {
   const isEdited = editedText !== null
-  const text = isEdited ? editedText : makeBrief(items)
+  const text = isEdited ? editedText : serverBrief ?? makeBrief(items)
 
   return (
     <section className="brief">
@@ -21,7 +21,7 @@ function Brief({ items, editedText, onEdit }) {
       </span>
       <textarea
         aria-label="Final brief"
-        rows={items.length + 4}
+        rows={Math.max(items.length + 4, text.split('\n').length + 2)}
         value={text}
         onChange={(e) => onEdit(e.target.value)}
       />

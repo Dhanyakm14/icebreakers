@@ -1,6 +1,10 @@
-function TwoReadings({ items, choices, onChoose }) {
+function TwoReadings({ items, choices, onChoose, saving, error }) {
   const open = items
-    .filter((item) => item.status !== 'confirmed' && item.readings.length >= 2)
+    .filter(
+      (item) =>
+        item.readings.length === 2 &&
+        (item.status !== 'confirmed' || item.clientChoice === true),
+    )
     .slice(0, 4)
 
   if (open.length === 0) return null
@@ -9,6 +13,7 @@ function TwoReadings({ items, choices, onChoose }) {
     <section>
       <h2>Two readings</h2>
       <p>Pick what the client means, or choose “Say more”.</p>
+      {error && <p role="alert">{error}</p>}
       {open.map((item) => {
         const [first, second] = item.readings
         const options = [
@@ -25,8 +30,21 @@ function TwoReadings({ items, choices, onChoose }) {
                 <button
                   type="button"
                   key={option.value}
-                  className={choices[item.id] === option.value ? 'chosen' : ''}
-                  aria-pressed={choices[item.id] === option.value}
+                  className={
+                    choices[item.id] === option.value ||
+                    (option.value !== 'more' &&
+                      item.clientChoice &&
+                      item.value === option.value)
+                      ? 'chosen'
+                      : ''
+                  }
+                  aria-pressed={
+                    choices[item.id] === option.value ||
+                    (option.value !== 'more' &&
+                      item.clientChoice &&
+                      item.value === option.value)
+                  }
+                  disabled={saving}
                   onClick={() => onChoose(item.id, option.value)}
                 >
                   {option.text}
