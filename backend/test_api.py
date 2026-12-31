@@ -133,6 +133,43 @@ class RequirementApiTests(unittest.TestCase):
         self.assertIsNone(items["missing-owner"]["value"])
         self.assertIsNone(items["missing-owner"]["quote"])
 
+    def test_analyze_confirms_explicit_exclusion_and_ignores_model_polarity(self) -> None:
+        quote = "Do not include payment processing."
+        self.extract_mock.side_effect = lambda _text: [
+            RequirementItem(
+                id="payments",
+                category="constraint",
+                label="Payment processing",
+                status="unclear",
+                value="payment processing",
+                quote=quote,
+                polarity="required",
+            ),
+            RequirementItem(
+                id="analytics",
+                category="feature",
+                label="Analytics",
+                status="confirmed",
+                value="analytics",
+                quote=quote,
+                polarity="excluded",
+            ),
+        ]
+
+        response = self.client.post(
+            "/analyze",
+            json={"text": quote},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        items = {item["id"]: item for item in response.json()["requirements"]}
+        self.assertEqual(items["payments"]["status"], "confirmed")
+        self.assertEqual(items["payments"]["value"], "payment processing")
+        self.assertEqual(items["payments"]["quote"], quote)
+        self.assertEqual(items["payments"]["polarity"], "excluded")
+        self.assertEqual(items["analytics"]["status"], "unclear")
+        self.assertIsNone(items["analytics"]["polarity"])
+
     def test_select_reading_confirms_only_the_selected_requirement(self) -> None:
         analysis_id, _ = self.analyze_sample()
 
@@ -250,6 +287,42 @@ class RequirementApiTests(unittest.TestCase):
         self.assertIn("- Project owner: To be confirmed", brief)
         self.assertNotIn("six weeks", brief)
         self.assertNotIn("Invented owner", brief)
+
+    def test_final_brief_labels_confirmed_exclusions_clearly(self) -> None:
+        quote = "Do not include payment processing."
+        self.extract_mock.side_effect = lambda _text: [
+            RequirementItem(
+                id="payments",
+                category="constraint",
+                label="Payment processing",
+                status="unclear",
+                value="payment processing",
+                quote=quote,
+                polarity="required",
+            ),
+            RequirementItem(
+                id="style",
+                category="feature",
+                label="Visual style",
+                status="unclear",
+                value="modern",
+                quote="Make the site modern.",
+            ),
+        ]
+        analysis_response = self.client.post(
+            "/analyze",
+            json={"text": f"{quote} Make the site modern."},
+        )
+        self.assertEqual(analysis_response.status_code, 200)
+        analysis_id = analysis_response.json()["analysis_id"]
+
+        response = self.client.get(f"/final-brief/{analysis_id}")
+
+        self.assertEqual(response.status_code, 200)
+        brief = response.json()["brief"]
+        self.assertIn("- Payment processing: Excluded (payment processing)", brief)
+        self.assertIn("- Visual style: To be confirmed", brief)
+        self.assertNotIn("Make the site modern.", brief)
 
     def test_final_brief_unknown_analysis_returns_404(self) -> None:
         response = self.client.get("/final-brief/unknown-analysis")

@@ -12,8 +12,9 @@ _VAGUE_WORDS = re.compile(
     re.IGNORECASE,
 )
 _AMBIGUOUS_WORDING = re.compile(
-    r"\b(?:or|either|alternatively|depending|maybe|perhaps|possibly|might|could)\b"
-    r"|\band/or\b",
+    r"\b(?:or|either|alternatively|depending|maybe|perhaps|possibly|might|could"
+    r"|if|unless|when|whenever|but|however)\b"
+    r"|\band/or\b|\b(?:provided\s+that|as\s+long\s+as|in\s+case)\b",
     re.IGNORECASE,
 )
 _NON_AFFIRMATIVE_WORDING = re.compile(
@@ -21,6 +22,13 @@ _NON_AFFIRMATIVE_WORDING = re.compile(
     r"|cannot|can't|won't|shouldn't|mustn't)\b|\w+n['’]t\b",
     re.IGNORECASE,
 )
+_EXPLICIT_EXCLUSION_PREFIX = re.compile(
+    r"\b(?:do\s+not|don't|must\s+not|mustn't|should\s+not|shouldn't)\s+"
+    r"(?:include|add|support|provide|use|enable)"
+    r"(?:\s+(?:any|the|a|an))?",
+    re.IGNORECASE,
+)
+_CLAUSE_BOUNDARIES = re.compile(r"[.!?;,\n]")
 _UNSPECIFIC_VALUES = {
     "tbd",
     "to be decided",
@@ -41,18 +49,43 @@ def _has_vague_wording(requirement: RequirementItem) -> bool:
     return bool(_VAGUE_WORDS.search(text))
 
 
-def _has_ambiguous_wording(requirement: RequirementItem) -> bool:
-    """Return whether the requirement states alternatives or uncertainty."""
+def _find_explicit_exclusion(
+    quote: str, value: str
+) -> tuple[int, int] | None:
+    """Find a narrowly phrased exclusion cue immediately before its target."""
+    target_match = re.search(re.escape(value), quote, re.IGNORECASE)
+    if target_match is None:
+        return None
+
+    clause_start = 0
+    for boundary in _CLAUSE_BOUNDARIES.finditer(quote, 0, target_match.start()):
+        clause_start = boundary.end()
+
+    prefix = quote[clause_start : target_match.start()]
+    leading_whitespace = len(prefix) - len(prefix.lstrip())
+    cue_match = _EXPLICIT_EXCLUSION_PREFIX.fullmatch(prefix.strip())
+    if cue_match is None:
+        return None
+    cue_start = clause_start + leading_whitespace + cue_match.start()
+    return cue_start, cue_start + cue_match.end()
+
+
+def _has_ambiguous_or_unhandled_negative_wording(
+    requirement: RequirementItem,
+    exclusion_cue: tuple[int, int] | None,
+) -> bool:
+    """Allow only the recognized exclusion cue; reject other uncertain wording."""
     if len(requirement.readings) >= 2:
         return True
 
+    quote = requirement.quote or ""
+    if exclusion_cue is not None:
+        start, end = exclusion_cue
+        quote = quote[:start] + quote[end:]
+
     text = " ".join(
         part
-        for part in (
-            requirement.label,
-            requirement.value or "",
-            requirement.quote or "",
-        )
+        for part in (requirement.label, requirement.value or "", quote)
         if part
     )
     return bool(
@@ -78,7 +111,7 @@ def verify_requirement(
 
     # Missing information must not be filled with a guessed value or citation.
     if status == "missing":
-        updates.update(status="missing", value=None, quote=None)
+        updates.update(status="missing", value=None, quote=None, polarity=None)
         return requirement.model_copy(update=updates)
 
     quote = requirement.quote
@@ -100,6 +133,17 @@ def verify_requirement(
         and value
         and cleaned_quote.casefold().find(value.casefold()) >= 0
     )
+    exclusion_cue = (
+        _find_explicit_exclusion(cleaned_quote, value)
+        if quote_is_valid and value_is_supported
+        else None
+    )
+    has_ambiguous_or_unhandled_negative_wording = (
+        _has_ambiguous_or_unhandled_negative_wording(
+            requirement,
+            exclusion_cue,
+        )
+    )
 
     # Derive status from the evidence; never trust a model-provided status.
     if (
@@ -107,11 +151,13 @@ def verify_requirement(
         and value_is_specific
         and value_is_supported
         and not _has_vague_wording(requirement)
-        and not _has_ambiguous_wording(requirement)
+        and not has_ambiguous_or_unhandled_negative_wording
     ):
         updates["status"] = "confirmed"
+        updates["polarity"] = "excluded" if exclusion_cue else "required"
     else:
         updates["status"] = "unclear"
+        updates["polarity"] = None
 
     return requirement.model_copy(update=updates)
 
@@ -163,17 +209,155 @@ class VerifyRequirementTests(unittest.TestCase):
         )
         self.assertEqual(checked.status, "unclear")
 
-    def test_negated_value_stays_unclear(self):
-        quote = "Do not include payments."
+    def test_clear_explicit_exclusion_is_confirmed_as_excluded(self):
+        quote = "Do not include payment processing."
         checked = verify_requirement(
             quote,
             self.make_requirement(
-                label="Payment feature",
-                value="payments",
+                label="Payment processing",
+                value="payment processing",
+                quote=quote,
+                polarity="required",
+            ),
+        )
+        self.assertEqual(checked.status, "confirmed")
+        self.assertEqual(checked.value, "payment processing")
+        self.assertEqual(checked.quote, quote)
+        self.assertEqual(checked.polarity, "excluded")
+
+    def test_unrelated_earlier_exclusion_does_not_apply_to_later_target(self):
+        quote = "Do not include analytics, but payment processing is optional."
+        self.assertIsNone(_find_explicit_exclusion(quote, "payment processing"))
+
+        checked = verify_requirement(
+            quote,
+            self.make_requirement(
+                label="Payment processing",
+                value="payment processing",
                 quote=quote,
             ),
         )
         self.assertEqual(checked.status, "unclear")
+        self.assertIsNone(checked.polarity)
+
+    def test_exclusion_does_not_extend_to_coordinated_alternative(self):
+        quote = "Do not include analytics, payment processing is optional."
+        self.assertIsNone(_find_explicit_exclusion(quote, "payment processing"))
+
+        checked = verify_requirement(
+            quote,
+            self.make_requirement(
+                label="Payment processing",
+                value="payment processing",
+                quote=quote,
+            ),
+        )
+        self.assertEqual(checked.status, "unclear")
+        self.assertIsNone(checked.polarity)
+
+    def test_exclusion_does_not_extend_across_or_alternative(self):
+        quote = "Do not include analytics or payment processing."
+        self.assertIsNone(_find_explicit_exclusion(quote, "payment processing"))
+
+        checked = verify_requirement(
+            quote,
+            self.make_requirement(
+                label="Payment processing",
+                value="payment processing",
+                quote=quote,
+            ),
+        )
+        self.assertEqual(checked.status, "unclear")
+        self.assertIsNone(checked.polarity)
+
+    def test_double_negative_stays_unclear(self):
+        quote = "Do not not include payment processing."
+        checked = verify_requirement(
+            quote,
+            self.make_requirement(
+                label="Payment processing",
+                value="payment processing",
+                quote=quote,
+                polarity="excluded",
+            ),
+        )
+        self.assertEqual(checked.status, "unclear")
+        self.assertIsNone(checked.polarity)
+
+    def test_conditional_exclusion_stays_unclear(self):
+        quote = "If needed, do not include payment processing."
+        checked = verify_requirement(
+            quote,
+            self.make_requirement(
+                label="Payment processing",
+                value="payment processing",
+                quote=quote,
+            ),
+        )
+        self.assertEqual(checked.status, "unclear")
+        self.assertIsNone(checked.polarity)
+
+    def test_when_conditional_exclusion_stays_unclear(self):
+        quote = "When requested, do not include payment processing."
+        checked = verify_requirement(
+            quote,
+            self.make_requirement(
+                label="Payment processing",
+                value="payment processing",
+                quote=quote,
+            ),
+        )
+        self.assertEqual(checked.status, "unclear")
+        self.assertIsNone(checked.polarity)
+
+    def test_ambiguous_exclusion_stays_unclear(self):
+        quote = "Do not include payment processing or analytics."
+        checked = verify_requirement(
+            quote,
+            self.make_requirement(
+                label="Payment processing",
+                value="payment processing",
+                quote=quote,
+            ),
+        )
+        self.assertEqual(checked.status, "unclear")
+        self.assertIsNone(checked.polarity)
+
+    def test_unsupported_exclusion_target_stays_unclear(self):
+        quote = "Do not include payment processing."
+        checked = verify_requirement(
+            quote,
+            self.make_requirement(
+                label="Analytics",
+                value="analytics",
+                quote=quote,
+                polarity="excluded",
+            ),
+        )
+        self.assertEqual(checked.status, "unclear")
+        self.assertIsNone(checked.polarity)
+
+    def test_vague_exclusion_stays_unclear(self):
+        quote = "Do not include a modern payment system."
+        checked = verify_requirement(
+            quote,
+            self.make_requirement(
+                label="Payment system",
+                value="modern payment system",
+                quote=quote,
+            ),
+        )
+        self.assertEqual(checked.status, "unclear")
+        self.assertIsNone(checked.polarity)
+
+    def test_model_polarity_is_not_trusted_for_positive_requirement(self):
+        quote = "The page should load under 2 seconds."
+        checked = verify_requirement(
+            quote,
+            self.make_requirement(quote=quote, polarity="excluded"),
+        )
+        self.assertEqual(checked.status, "confirmed")
+        self.assertEqual(checked.polarity, "required")
 
     def test_quote_matching_ignores_case(self):
         original = "the page should load under 2 seconds."
@@ -285,6 +469,7 @@ class VerifyRequirementTests(unittest.TestCase):
         self.assertEqual(checked.status, "missing")
         self.assertIsNone(checked.value)
         self.assertIsNone(checked.quote)
+        self.assertIsNone(checked.polarity)
 
 
 if __name__ == "__main__":

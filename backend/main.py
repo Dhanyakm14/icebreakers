@@ -204,7 +204,10 @@ def _build_final_brief(analysis: RequirementResponse) -> str:
         value = " ".join(requirement.value.split()) if requirement.value else ""
 
         if requirement.status.strip().casefold() == "confirmed" and value:
-            detail = value
+            if requirement.polarity == "excluded":
+                detail = f"Excluded ({value})"
+            else:
+                detail = value
         else:
             detail = "To be confirmed"
 

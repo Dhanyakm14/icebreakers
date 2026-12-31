@@ -100,6 +100,9 @@ deliverable, feature, constraint, date, responsibility.
 Rules:
 - Extract only information explicitly stated; do not invent requirements or values.
 - Set every status to "unclear". The application will verify requirements later.
+- For a clear explicit exclusion, use the excluded subject as "value" (for
+  example, "payment processing", not "false") and preserve the complete exact
+  source quote. Do not assign or infer polarity; the application verifies it.
 - Copy each supporting quote exactly from the request, including its original
   capitalization and punctuation. Use null if no exact supporting text exists.
 - Only when a requirement has two genuinely different plausible meanings, put
@@ -207,6 +210,8 @@ def _parse_requirements(
         if not isinstance(item_data, dict):
             raise ValueError("Gemini returned an invalid requirement item.")
         item_data["status"] = "unclear"
+        # Polarity is derived from the verified quote, never from model output.
+        item_data["polarity"] = None
         quote = item_data.get("quote")
         item_data["readings"] = _validate_readings(
             original_request,

@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -43,6 +43,7 @@ class RequirementItem(BaseModel):
     priority: int = 1
     readings: List[str] = Field(default_factory=list)
     confirmation_source: str | None = None
+    polarity: Literal["required", "excluded"] | None = None
 
 
 class RequirementResponse(BaseModel):
