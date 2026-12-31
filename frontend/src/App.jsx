@@ -5,7 +5,13 @@ import Checklist from './components/Checklist.jsx'
 import TwoReadings from './components/TwoReadings.jsx'
 import Questions from './components/Questions.jsx'
 import Brief from './components/Brief.jsx'
-import { analyze, getFinalBrief, sayMore, selectReading } from './api.js'
+import {
+  analyze,
+  getAnalyzeErrorMessage,
+  getFinalBrief,
+  sayMore,
+  selectReading,
+} from './api.js'
 import { SAMPLE_REQUEST, SAMPLE_ITEMS } from './sampleData.js'
 import './App.css'
 
@@ -78,13 +84,15 @@ function App() {
         setNotice('No requirements were found. Try adding more detail.')
       }
       await loadFinalBrief(answer.analysisId)
-    } catch {
+    } catch (error) {
       if (text === SAMPLE_REQUEST) {
         setAnalysisId(null)
         setItems(SAMPLE_ITEMS)
-        setNotice('The server is not available, so this is a saved sample answer.')
+        setNotice(
+          `Showing the saved sample answer. ${getAnalyzeErrorMessage(error)}`,
+        )
       } else {
-        setNotice('Could not reach the server. Please try again in a minute.')
+        setNotice(getAnalyzeErrorMessage(error))
       }
     } finally {
       setLoading(false)

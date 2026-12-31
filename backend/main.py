@@ -1,3 +1,4 @@
+import logging
 import os
 import uuid
 
@@ -15,6 +16,8 @@ from models import (
     SayMoreRequest,
 )
 from verify import verify_requirements
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="AI Requirement Clarifier")
 
@@ -75,6 +78,7 @@ def analyze(request: RequirementRequest) -> RequirementResponse:
             detail="Requirement analysis service failed.",
         ) from None
     except Exception:
+        logger.exception("Unexpected exception in /analyze")
         raise HTTPException(
             status_code=500,
             detail="An unexpected server error occurred.",

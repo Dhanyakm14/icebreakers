@@ -80,6 +80,60 @@ class RequirementApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.extract_mock.assert_not_called()
 
+    def test_analyze_gemini_timeout_returns_504(self) -> None:
+        self.extract_mock.side_effect = TimeoutError("private timeout detail")
+
+        response = self.client.post(
+            "/analyze",
+            json={"text": "Build a bakery website."},
+        )
+
+        self.assertEqual(response.status_code, 504)
+        self.assertEqual(
+            response.json()["detail"],
+            "Requirement analysis timed out.",
+        )
+        self.assertNotIn("private timeout detail", response.text)
+
+    def test_analyze_service_and_parsing_errors_return_502(self) -> None:
+        for error in (
+            RuntimeError("private service detail"),
+            ValueError("private parsing detail"),
+        ):
+            with self.subTest(error_type=type(error).__name__):
+                self.extract_mock.side_effect = error
+
+                response = self.client.post(
+                    "/analyze",
+                    json={"text": "Build a bakery website."},
+                )
+
+                self.assertEqual(response.status_code, 502)
+                self.assertEqual(
+                    response.json()["detail"],
+                    "Requirement analysis service failed.",
+                )
+                self.assertNotIn(str(error), response.text)
+
+    def test_analyze_unexpected_exception_is_logged_and_returns_safe_500(self) -> None:
+        self.extract_mock.side_effect = KeyError("private diagnostic detail")
+
+        with self.assertLogs("main", level="ERROR") as captured:
+            response = self.client.post(
+                "/analyze",
+                json={"text": "Build a bakery website."},
+            )
+
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(
+            response.json()["detail"],
+            "An unexpected server error occurred.",
+        )
+        self.assertNotIn("private diagnostic detail", response.text)
+        self.assertIn("Unexpected exception in /analyze", captured.output[0])
+        self.assertIn("Traceback", captured.output[0])
+        self.assertIn("private diagnostic detail", captured.output[0])
+
     def test_analyze_reverifies_statuses_from_request_evidence(self) -> None:
         self.extract_mock.side_effect = lambda _text: [
             RequirementItem(
